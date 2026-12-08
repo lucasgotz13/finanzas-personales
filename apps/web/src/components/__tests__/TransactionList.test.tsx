@@ -37,13 +37,67 @@ function sortButton(): HTMLElement {
   return screen.getByRole('button', { name: /Ordenar por equivalente ARS/ });
 }
 
-describe('TransactionList', () => {
-  it('starts unsorted and preserves the incoming chronological order', () => {
-    render(<TransactionList transactions={transactions} {...baseProps} />);
+function dateHeader(): HTMLElement {
+  return screen.getByRole('columnheader', { name: /Fecha/ });
+}
 
-    expect(screen.getByRole('columnheader', { name: /Monto/ })).toHaveAttribute('aria-sort', 'none');
-    const rows = within(screen.getByTestId('transaction-list')).getAllByRole('row').slice(1);
-    expect(rows.map((row) => within(row).getAllByRole('cell')[1].textContent)).toEqual(['Lunch', '—']);
+function dateSortButton(): HTMLElement {
+  return screen.getByRole('button', { name: /Ordenar por fecha/ });
+}
+
+describe('TransactionList', () => {
+  const oldestFirst: ApiTransaction[] = [
+    { id: 1, direction: 'expense', amountMinor: 100, currency: 'ARS', rate: 1, date: '2026-07-01', categoryId: 1, note: 'Old' },
+    { id: 2, direction: 'expense', amountMinor: 100, currency: 'ARS', rate: 1, date: '2026-07-02', categoryId: 1, note: 'Mid low id' },
+    { id: 3, direction: 'expense', amountMinor: 100, currency: 'ARS', rate: 1, date: '2026-07-02', categoryId: 1, note: 'Mid high id' },
+    { id: 4, direction: 'expense', amountMinor: 100, currency: 'ARS', rate: 1, date: '2026-07-03', categoryId: 1, note: 'New' },
+  ];
+
+  it('starts sorted by date, most recent first', () => {
+    render(<TransactionList transactions={oldestFirst} {...baseProps} />);
+
+    expect(dateHeader()).toHaveAttribute('aria-sort', 'descending');
+    expect(amountHeader()).toHaveAttribute('aria-sort', 'none');
+    expect(rowNotes()).toEqual(['New', 'Mid high id', 'Mid low id', 'Old']);
+    expect(dateSortButton()).toHaveAccessibleName('Ordenar por fecha: más antigua primero');
+  });
+
+  it('toggles the date sort between oldest and most recent first', async () => {
+    const user = userEvent.setup();
+    render(<TransactionList transactions={oldestFirst} {...baseProps} />);
+
+    await user.click(dateSortButton());
+    expect(dateHeader()).toHaveAttribute('aria-sort', 'ascending');
+    expect(rowNotes()).toEqual(['Old', 'Mid low id', 'Mid high id', 'New']);
+    expect(dateSortButton()).toHaveAccessibleName('Ordenar por fecha: más reciente primero');
+
+    await user.click(dateSortButton());
+    expect(dateHeader()).toHaveAttribute('aria-sort', 'descending');
+    expect(rowNotes()).toEqual(['New', 'Mid high id', 'Mid low id', 'Old']);
+  });
+
+  it('switches from amount sort back to most recent first when the date header is clicked', async () => {
+    const user = userEvent.setup();
+    render(<TransactionList transactions={oldestFirst} {...baseProps} />);
+
+    await user.click(sortButton());
+    expect(dateHeader()).toHaveAttribute('aria-sort', 'none');
+    await user.click(dateSortButton());
+
+    expect(dateHeader()).toHaveAttribute('aria-sort', 'descending');
+    expect(amountHeader()).toHaveAttribute('aria-sort', 'none');
+    expect(rowNotes()).toEqual(['New', 'Mid high id', 'Mid low id', 'Old']);
+  });
+
+  it('resets to most recent first when the sort reset key changes', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<TransactionList transactions={oldestFirst} {...baseProps} />);
+
+    await user.click(dateSortButton());
+    rerender(<TransactionList transactions={oldestFirst} {...baseProps} sortResetKey="next" />);
+
+    expect(dateHeader()).toHaveAttribute('aria-sort', 'descending');
+    expect(rowNotes()).toEqual(['New', 'Mid high id', 'Mid low id', 'Old']);
   });
 
   it('sorts mixed ARS/USD rows ascending by absolute entry-rate ARS equivalent', async () => {
@@ -85,7 +139,7 @@ describe('TransactionList', () => {
     expect(sortButton()).toHaveAccessibleName('Ordenar por equivalente ARS al tipo de cambio registrado: menor a mayor');
   });
 
-  it('resets to the incoming order and hides sorting controls', async () => {
+  it('resets to most recent first and hides sorting controls', async () => {
     const user = userEvent.setup();
     const incoming: ApiTransaction[] = [
       { id: 1, direction: 'expense', amountMinor: 50000, currency: 'ARS', rate: 1, date: '2026-07-03', categoryId: 1, note: 'ARS 500' },
