@@ -3,7 +3,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatDate } from '../dates';
 import type { ApiTransaction } from '../types';
 
-export type TransactionSort = 'none' | 'ascending' | 'descending';
+export type SortDirection = 'ascending' | 'descending';
+export interface TransactionSort {
+  key: 'date' | 'amount';
+  direction: SortDirection;
+}
+
+const DEFAULT_SORT: TransactionSort = { key: 'date', direction: 'descending' };
 
 export interface TransactionListProps {
   transactions: ApiTransaction[];
@@ -45,7 +51,7 @@ export default function TransactionList({
   onCancelDelete,
   sortResetKey,
 }: TransactionListProps): JSX.Element {
-  const [sort, setSort] = useState<TransactionSort>('none');
+  const [sort, setSort] = useState<TransactionSort>(DEFAULT_SORT);
   const [busy, setBusy] = useState(false);
   const confirmRef = useRef<HTMLButtonElement | null>(null);
   // Rows' Editar buttons by id: when a confirmation opens, the row is replaced
@@ -56,15 +62,17 @@ export default function TransactionList({
   const pendingRestoreIdRef = useRef<number | null>(null);
 
   useEffect(() => {
-    setSort('none');
+    setSort(DEFAULT_SORT);
   }, [sortResetKey]);
 
   const visibleTransactions = useMemo(() => {
-    if (sort === 'none') return transactions;
-
     return [...transactions].sort((a, b) => {
+      if (sort.key === 'date') {
+        const dateComparison = compareTieBreakers(a, b);
+        return sort.direction === 'ascending' ? dateComparison : -dateComparison;
+      }
       const amountComparison = arsMagnitude(a) - arsMagnitude(b);
-      if (amountComparison !== 0) return sort === 'ascending' ? amountComparison : -amountComparison;
+      if (amountComparison !== 0) return sort.direction === 'ascending' ? amountComparison : -amountComparison;
       return compareTieBreakers(a, b);
     });
   }, [sort, transactions]);
@@ -106,15 +114,20 @@ export default function TransactionList({
     onCancelDelete();
   }
 
-  const nextSort: TransactionSort = sort === 'none' || sort === 'descending' ? 'ascending' : 'descending';
-  const nextSortLabel = nextSort === 'ascending' ? 'menor a mayor' : 'mayor a menor';
-  const sortDirectionLabel = sort === 'ascending' ? 'menor a mayor' : 'mayor a menor';
-  const sortControls = sort !== 'none' && (
+  const amountSort: SortDirection | 'none' = sort.key === 'amount' ? sort.direction : 'none';
+  const dateSort: SortDirection | 'none' = sort.key === 'date' ? sort.direction : 'none';
+  const nextAmountSort: SortDirection = amountSort === 'ascending' ? 'descending' : 'ascending';
+  const nextSortLabel = nextAmountSort === 'ascending' ? 'menor a mayor' : 'mayor a menor';
+  const sortDirectionLabel = amountSort === 'ascending' ? 'menor a mayor' : 'mayor a menor';
+  // Clicking Fecha from any other sort returns to the default (most recent first).
+  const nextDateSort: SortDirection = dateSort === 'descending' ? 'ascending' : 'descending';
+  const nextDateLabel = nextDateSort === 'ascending' ? 'más antigua primero' : 'más reciente primero';
+  const sortControls = amountSort !== 'none' && (
     <div className="transaction-sort-controls" aria-live="polite">
       <span className="sort-hint">
         Ordenado por equivalente ARS al tipo de cambio registrado ({sortDirectionLabel})
       </span>
-      <button type="button" className="link sort-reset" onClick={() => setSort('none')}>
+      <button type="button" className="link sort-reset" onClick={() => setSort(DEFAULT_SORT)}>
         Restablecer orden
       </button>
     </div>
@@ -135,20 +148,32 @@ export default function TransactionList({
       <table className="data" data-testid="transaction-list">
         <thead>
           <tr>
-            <th>Fecha</th>
-            <th>Concepto</th>
-            <th>Categoría</th>
-            <th>Tipo</th>
-            <th aria-sort={sort}>
+            <th aria-sort={dateSort}>
               <button
                 type="button"
                 className="sort-button"
-                onClick={() => setSort(nextSort)}
+                onClick={() => setSort({ key: 'date', direction: nextDateSort })}
+                aria-label={`Ordenar por fecha: ${nextDateLabel}`}
+              >
+                Fecha{' '}
+                <span className="sort-indicator" aria-hidden="true">
+                  {dateSort === 'none' ? '↕' : dateSort === 'ascending' ? '↑' : '↓'}
+                </span>
+              </button>
+            </th>
+            <th>Concepto</th>
+            <th>Categoría</th>
+            <th>Tipo</th>
+            <th aria-sort={amountSort}>
+              <button
+                type="button"
+                className="sort-button"
+                onClick={() => setSort({ key: 'amount', direction: nextAmountSort })}
                 aria-label={`Ordenar por equivalente ARS al tipo de cambio registrado: ${nextSortLabel}`}
               >
                 Monto{' '}
                 <span className="sort-indicator" aria-hidden="true">
-                  {sort === 'none' ? '↕' : sort === 'ascending' ? '↑' : '↓'}
+                  {amountSort === 'none' ? '↕' : amountSort === 'ascending' ? '↑' : '↓'}
                 </span>
               </button>
             </th>
